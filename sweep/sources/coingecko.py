@@ -2,35 +2,52 @@ from __future__ import annotations
 import httpx
 from config import settings
 
-BASE = "https://api.coingecko.com/api/v3"
-ID_MAP = {
-    "BTC": "bitcoin", "ETH": "ethereum", "BNB": "binancecoin",
-    "SOL": "solana", "XRP": "ripple", "ADA": "cardano",
-    "AVAX": "avalanche-2", "DOT": "polkadot", "MATIC": "matic-network",
+BASE = "https://data-api.binance.vision/api/v3"
+SYMBOL_MAP = {
+    "BTC": "BTCUSDT", "ETH": "ETHUSDT", "BNB": "BNBUSDT",
+    "SOL": "SOLUSDT", "XRP": "XRPUSDT", "ADA": "ADAUSDT",
+    "AVAX": "AVAXUSDT", "DOT": "DOTUSDT", "MATIC": "MATICUSDT",
 }
+
 
 async def fetch(symbols: list[str] | None = None) -> dict:
     syms = symbols or settings.crypto_watchlist
-    ids = ",".join(ID_MAP.get(s, s.lower()) for s in syms)
+    pairs = [SYMBOL_MAP.get(s, f"{s}USDT") for s in syms]
     try:
         async with httpx.AsyncClient(timeout=15) as client:
+            # 24h ticker for price + change
             r = await client.get(
-                f"{BASE}/coins/markets",
-                params={"vs_currency": "usd", "ids": ids, "per_page": 50, "page": 1},
+                f"{BASE}/ticker/24hr",
+                params={"symbols": str(pairs).replace("'", '"')},
             )
             r.raise_for_status()
-            rows = r.json()
-            id_to_sym = {v: k for k, v in ID_MAP.items()}
-            prices = [
-                {
-                    "symbol": id_to_sym.get(row["id"], row["symbol"].upper()),
-                    "price": row["current_price"],
-                    "change_24h": row.get("price_change_percentage_24h", 0),
-                    "mcap": row.get("market_cap", 0),
-                    "volume": row.get("total_volume", 0),
-                }
-                for row in rows
-            ]
-            return {"prices": prices}
+            tickers = {row["symbol"]: row for row in r.json()}
+
+            # klines for BTC and ETH (used by dashboard candlestick chart)
+            ohlc: dict[str, list] = {}
+            for sym, pair in zip(syms[:2], pairs[:2]):
+                kr = await client.get(
+                    f"{BASE}/klines",
+                    params={"symbol": pair, "interval": "1D", "limit": 30},
+                )
+                if kr.status_code == 200:
+                    ohlc[sym] = [
+                        {"t": int(k[0]) // 1000, "o": float(k[1]),
+                         "h": float(k[2]), "l": float(k[3]), "c": float(k[4]),
+                         "v": float(k[5])}
+                        for k in kr.json()
+                    ]
+
+        prices = []
+        for sym, pair in zip(syms, pairs):
+            row = tickers.get(pair, {})
+            prices.append({
+                "symbol": sym,
+                "price": float(row.get("lastPrice", 0)),
+                "change_24h": float(row.get("priceChangePercent", 0)),
+                "volume": float(row.get("quoteVolume", 0)),
+                "ohlc": ohlc.get(sym, []),
+            })
+        return {"prices": prices}
     except Exception as e:
         return {"error": str(e)}
