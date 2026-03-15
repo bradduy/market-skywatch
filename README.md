@@ -44,20 +44,22 @@ main.py (FastAPI)      WebSocket push → nexus.html
 ### Vietnamese Market
 | Module | Source | Data |
 |--------|--------|------|
-| `vnindex.py` | VNDirect Chart API | VNINDEX OHLC, daily change, volume |
-| `vn30.py` | VNDirect API | VN30 component stocks, price, foreign net flow |
+| `vnindex.py` | vnstock (VCI) | VNINDEX OHLC, daily change, volume — 30-day history |
+| `vn30.py` | vnstock (VCI) | VN30 component stocks, price, foreign net flow |
 | `vnd_fx.py` | SBV Exchange Rate API | VND/USD, VND/EUR central rates |
 | `sbv.py` | SBV website (scraped) | Policy rate, OMO rate, latest statement |
 | `vn_macro.py` | GSO stub | CPI, GDP, trade balance (manual update) |
 
+> Vietnamese market data uses [vnstock](https://github.com/thinh-vu/vnstock) with `source='VCI'`. The KBS source returns incorrect VNINDEX values (~1.71 vs the correct ~1,696); VCI is the reliable source.
+
 ### Crypto
 | Module | Source | Data |
 |--------|--------|------|
-| `coingecko.py` | CoinGecko API v3 | BTC/ETH/top-20 price, 24h change, market cap |
+| `coingecko.py` | Binance Vision API | Price, 24h change, volume + 30-day OHLCV candles |
 | `onchain.py` | Blockchain.info + Etherscan | BTC hashrate, mempool; ETH gas |
 | `defi.py` | DeFiLlama API | Total TVL, top 10 protocols |
 | `feargreed.py` | Alternative.me API | Crypto Fear & Greed index (0–100), 7-day history |
-| `funding.py` | Binance via ccxt | Perpetual funding rates — squeeze/overleverage signals |
+| `funding.py` | Binance Futures API | Perpetual funding rates — squeeze/overleverage signals |
 
 ### Commodities & Rates
 | Module | Source | Auth Required |
@@ -230,7 +232,7 @@ All settings are in `.env`. Key options:
 | `PORT` | `8000` | Server port |
 | `SWEEP_INTERVAL_MINUTES` | `15` | Full sweep frequency |
 | `PRICE_REFRESH_SECONDS` | `60` | Fast price tick (BTC, gold, VNINDEX only) |
-| `CRYPTO_WATCHLIST` | `BTC,ETH,BNB,SOL,XRP` | Comma-separated symbols for CoinGecko |
+| `CRYPTO_WATCHLIST` | `BTC,ETH,BNB,SOL,XRP` | Comma-separated symbols for Binance |
 | `VN30_WATCHLIST` | `VIC,VHM,HPG,VCB,...` | VN30 stocks to display in movers panel |
 | `LLM_PROVIDER` | `anthropic` | `anthropic` \| `openai` \| `gemini` |
 | `LLM_MODEL` | `claude-sonnet-4-6` | Model ID for briefings |
@@ -256,20 +258,22 @@ source venv/bin/activate
 pytest tests/ -v
 ```
 
-Expected: **22 passed**.
+Expected: **27 passed**.
 
 ```
-tests/alerts/test_manager.py          2 passed
-tests/engine/test_delta.py            3 passed
-tests/engine/test_indicators.py       2 passed
-tests/engine/test_signals.py          2 passed
-tests/engine/test_synthesize.py       2 passed
-tests/sweep/sources/test_base.py      2 passed
-tests/sweep/sources/test_coingecko.py 1 passed
-tests/sweep/sources/test_feargreed.py 1 passed
-tests/sweep/sources/test_vnd_fx.py    2 passed
-tests/sweep/test_orchestrator.py      2 passed
-tests/test_config.py                  3 passed
+tests/alerts/test_manager.py                  2 passed
+tests/engine/test_delta.py                    3 passed
+tests/engine/test_indicators.py               2 passed
+tests/engine/test_signals.py                  2 passed
+tests/engine/test_synthesize.py               2 passed
+tests/sweep/sources/test_base.py              2 passed
+tests/sweep/sources/test_coingecko.py         2 passed
+tests/sweep/sources/test_feargreed.py         1 passed
+tests/sweep/sources/test_vn30.py              2 passed
+tests/sweep/sources/test_vnd_fx.py            2 passed
+tests/sweep/sources/test_vnindex.py           2 passed
+tests/sweep/test_orchestrator.py              2 passed
+tests/test_config.py                          3 passed
 ```
 
 ---
@@ -301,7 +305,7 @@ nexus/
 │   └── public/nexus.html      # self-contained trading HUD
 ├── runs/
 │   └── latest.json            # most recent sweep output (gitignored)
-└── tests/                     # 22 unit tests
+└── tests/                     # 27 unit tests
 ```
 
 ---
@@ -310,12 +314,12 @@ nexus/
 
 | Source | Free? | Notes |
 |--------|-------|-------|
-| CoinGecko | Yes (30 req/min) | No key needed |
+| Binance Vision (crypto prices) | Yes | No key, no rate limit (CDN) |
+| Binance Futures (funding rates) | Yes | No key needed |
+| vnstock / VCI (VNINDEX, VN30) | Yes | No key needed |
 | DeFiLlama | Yes | No key needed |
 | Alternative.me (F&G) | Yes | No key needed |
-| Binance (funding) | Yes | Public endpoint |
 | yfinance (metals, FX) | Yes | No key needed |
-| VNDirect (VNINDEX, VN30) | Yes | No key needed |
 | SBV (VND rates) | Yes | No key needed |
 | Blockchain.info (BTC) | Yes | No key needed |
 | Reddit | Yes | Fragile — policy risk |
