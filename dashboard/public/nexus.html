@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NEXUS — Financial Intelligence</title>
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4/dist/lightweight-charts.standalone.production.js"></script>
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Space+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0a0f0d;
+    --bg2: #0e1510;
+    --panel: rgba(0,255,136,0.04);
+    --border: rgba(0,255,136,0.15);
+    --green: #00ff88;
+    --cyan: #44ccff;
+    --amber: #ffb84c;
+    --red: #ff5f63;
+    --muted: #4a6055;
+    --text: #c8e6c9;
+    --font-mono: 'IBM Plex Mono', monospace;
+    --font-sans: 'Space Grotesk', sans-serif;
+  }
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font-mono); font-size: 13px; overflow: hidden; }
+  #boot { position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 1000; }
+  #boot-ring { width: 80px; height: 80px; border: 2px solid var(--green); border-top-color: transparent; border-radius: 50%; margin-bottom: 32px; }
+  #boot-lines { font-size: 12px; color: var(--green); opacity: 0.8; text-align: left; min-width: 300px; max-height: 200px; overflow: hidden; }
+  #boot-lines div { margin: 2px 0; }
+  #boot-title { font-family: var(--font-sans); font-size: 28px; font-weight: 700; color: var(--green); letter-spacing: 6px; margin-top: 24px; opacity: 0; }
+  #app { height: 100vh; display: grid; grid-template-rows: 44px 1fr 120px; }
+  #topbar { background: var(--bg2); border-bottom: 1px solid var(--border); display: flex; align-items: center; padding: 0 16px; gap: 20px; }
+  #main-grid { display: grid; grid-template-columns: 220px 1fr 240px; gap: 1px; background: var(--border); overflow: hidden; }
+  #lower-grid { background: var(--bg2); border-top: 1px solid var(--border); display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1px; overflow: hidden; }
+  .panel { background: var(--bg); padding: 10px; overflow-y: auto; }
+  .panel-title { font-size: 10px; color: var(--muted); letter-spacing: 2px; text-transform: uppercase; margin-bottom: 8px; }
+  .metric { display: flex; justify-content: space-between; align-items: center; padding: 3px 0; border-bottom: 1px solid rgba(0,255,136,0.05); }
+  .metric-label { color: var(--muted); font-size: 11px; }
+  .metric-value { font-size: 12px; font-weight: 600; color: var(--green); }
+  .metric-value.up { color: var(--green); }
+  .metric-value.dn { color: var(--red); }
+  .metric-value.warn { color: var(--amber); }
+  .logo { font-family: var(--font-sans); font-weight: 700; font-size: 16px; color: var(--green); letter-spacing: 3px; }
+  .regime-chip { background: rgba(0,255,136,0.1); border: 1px solid var(--green); color: var(--green); font-size: 10px; padding: 2px 8px; border-radius: 2px; letter-spacing: 1px; }
+  .top-metric { display: flex; flex-direction: column; align-items: center; min-width: 60px; }
+  .top-metric .lbl { font-size: 9px; color: var(--muted); letter-spacing: 1px; }
+  .top-metric .val { font-size: 13px; font-weight: 600; color: var(--green); }
+  #ws-status { margin-left: auto; font-size: 10px; }
+  #ws-status.ok { color: var(--green); }
+  #ws-status.err { color: var(--red); }
+  #last-update { font-size: 10px; color: var(--muted); }
+  .tabs { display: flex; gap: 1px; margin-bottom: 8px; }
+  .tab { font-size: 10px; padding: 4px 10px; cursor: pointer; color: var(--muted); border-bottom: 1px solid transparent; }
+  .tab.active { color: var(--green); border-bottom-color: var(--green); }
+  #chart-container { height: 220px; background: var(--bg); margin-bottom: 8px; }
+  .asset-btns { display: flex; gap: 4px; margin-bottom: 6px; flex-wrap: wrap; }
+  .asset-btn { font-size: 10px; padding: 2px 8px; border: 1px solid var(--border); color: var(--muted); cursor: pointer; background: transparent; font-family: var(--font-mono); }
+  .asset-btn.active { border-color: var(--green); color: var(--green); }
+  #yield-container { height: 120px; background: var(--bg); }
+  .news-item { padding: 4px 0; border-bottom: 1px solid var(--border); cursor: pointer; }
+  .news-item:hover { background: var(--panel); }
+  .news-source { font-size: 9px; color: var(--cyan); letter-spacing: 1px; }
+  .news-title { font-size: 11px; color: var(--text); line-height: 1.4; }
+  .signal-card { background: var(--panel); border: 1px solid var(--border); padding: 8px; margin-bottom: 6px; }
+  .signal-label { font-size: 11px; color: var(--green); font-weight: 600; margin-bottom: 4px; }
+  .signal-thesis { font-size: 10px; color: var(--text); line-height: 1.5; }
+  .signal-conf { font-size: 9px; margin-top: 4px; }
+  .signal-conf.High { color: var(--green); }
+  .signal-conf.Medium { color: var(--amber); }
+  .lower-panel { background: var(--bg); padding: 8px; overflow-y: auto; }
+  .lower-title { font-size: 10px; color: var(--muted); letter-spacing: 2px; text-transform: uppercase; margin-bottom: 6px; }
+  #ticker-scroll { display: flex; gap: 24px; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
+  #ticker-scroll::-webkit-scrollbar { display: none; }
+  .ticker-item { display: flex; flex-direction: column; align-items: center; }
+  .ticker-sym { font-size: 9px; color: var(--muted); }
+  .ticker-val { font-size: 13px; font-weight: 600; }
+  .gauge-bar { height: 6px; background: rgba(0,255,136,0.1); border-radius: 3px; margin: 4px 0; overflow: hidden; }
+  .gauge-fill { height: 100%; border-radius: 3px; background: var(--green); transition: width 0.5s; }
+</style>
+</head>
+<body>
+
+<div id="boot">
+  <div id="boot-ring"></div>
+  <div id="boot-lines"></div>
+  <div id="boot-title">NEXUS</div>
+</div>
+
+<div id="app" style="display:none">
+  <div id="topbar">
+    <span class="logo">NEXUS</span>
+    <span class="regime-chip" id="regime-chip">LOADING...</span>
+    <div class="top-metric"><span class="lbl">VIX</span><span class="val" id="top-vix">—</span></div>
+    <div class="top-metric"><span class="lbl">F&G</span><span class="val" id="top-fg">—</span></div>
+    <div class="top-metric"><span class="lbl">DXY</span><span class="val" id="top-dxy">—</span></div>
+    <div class="top-metric"><span class="lbl">BTC</span><span class="val" id="top-btc">—</span></div>
+    <div class="top-metric"><span class="lbl">VNI</span><span class="val" id="top-vni">—</span></div>
+    <span id="last-update">—</span>
+    <span id="ws-status" class="err">● DISCONNECTED</span>
+  </div>
+
+  <div id="main-grid">
+    <div class="panel" id="left-rail">
+      <div class="panel-title">VN Market</div>
+      <div class="metric"><span class="metric-label">VNINDEX</span><span class="metric-value" id="vni-price">—</span></div>
+      <div class="metric"><span class="metric-label">Change</span><span class="metric-value" id="vni-chg">—</span></div>
+      <div class="metric"><span class="metric-label">VND/USD</span><span class="metric-value" id="vnd-usd">—</span></div>
+      <div class="metric"><span class="metric-label">SBV Rate</span><span class="metric-value" id="sbv-rate">—</span></div>
+      <div style="margin-top:12px" class="panel-title">Risk</div>
+      <div class="metric"><span class="metric-label">VIX</span><span class="metric-value" id="vix-val">—</span></div>
+      <div class="gauge-bar"><div class="gauge-fill" id="vix-bar" style="width:0%"></div></div>
+      <div class="metric"><span class="metric-label">Fear&Greed</span><span class="metric-value" id="fg-val">—</span></div>
+      <div class="gauge-bar"><div class="gauge-fill" id="fg-bar" style="width:0%"></div></div>
+      <div class="metric"><span class="metric-label">HY Spread</span><span class="metric-value" id="hy-val">—</span></div>
+      <div style="margin-top:12px" class="panel-title">Top VN30 Movers</div>
+      <div id="vn30-movers"></div>
+    </div>
+
+    <div class="panel" id="center-panel">
+      <div class="tabs">
+        <div class="tab active" onclick="setTab(this,'crypto')">Crypto</div>
+        <div class="tab" onclick="setTab(this,'vn')">VN Market</div>
+        <div class="tab" onclick="setTab(this,'macro')">Macro</div>
+      </div>
+      <div class="asset-btns" id="asset-btns">
+        <button class="asset-btn active" onclick="loadChart('BTC',this)">BTC</button>
+        <button class="asset-btn" onclick="loadChart('ETH',this)">ETH</button>
+        <button class="asset-btn" onclick="loadChart('GOLD',this)">Gold</button>
+        <button class="asset-btn" onclick="loadChart('OIL',this)">Oil</button>
+        <button class="asset-btn" onclick="loadChart('VNI',this)">VNINDEX</button>
+      </div>
+      <div id="chart-container"></div>
+      <div class="panel-title" style="margin-top:10px">Yield Curve (US)</div>
+      <div id="yield-container"></div>
+      <div class="panel-title" style="margin-top:10px">On-Chain</div>
+      <div id="onchain-panel"></div>
+    </div>
+
+    <div class="panel" id="right-rail">
+      <div class="panel-title">News Feed</div>
+      <div id="news-feed"></div>
+      <div class="panel-title" style="margin-top:12px">Signals</div>
+      <div id="crypto-signals"></div>
+    </div>
+  </div>
+
+  <div id="lower-grid">
+    <div class="lower-panel">
+      <div class="lower-title">Macro Ticker</div>
+      <div id="ticker-scroll"></div>
+    </div>
+    <div class="lower-panel">
+      <div class="lower-title">Leverageable Ideas</div>
+      <div id="ideas-panel"></div>
+    </div>
+    <div class="lower-panel">
+      <div class="lower-title">Market Snapshot</div>
+      <div id="snapshot-panel"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+let D = null;
+let chart = null;
+const WS_URL = `ws://${location.host}/ws`;
+
+const BOOT_SOURCES = [
+  "COINGECKO","VNINDEX","FRED","EIA ENERGY","METALS",
+  "FEAR & GREED","DEFI LLAMA","ON-CHAIN","FUNDING RATES",
+  "SBV FX","SBV POLICY","GSO MACRO","FX","NEWS RSS",
+  "REDDIT","GDELT","VN30"
+];
+
+function runBoot() {
+  const ring = document.getElementById("boot-ring");
+  const lines = document.getElementById("boot-lines");
+  const title = document.getElementById("boot-title");
+  gsap.to(ring, { rotation: 360, duration: 1, repeat: 3, ease: "linear" });
+  let i = 0;
+  const interval = setInterval(() => {
+    if (i >= BOOT_SOURCES.length) {
+      clearInterval(interval);
+      gsap.to(title, { opacity: 1, duration: 0.5 });
+      setTimeout(() => {
+        gsap.to("#boot", { opacity: 0, duration: 0.5, onComplete: () => {
+          document.getElementById("boot").style.display = "none";
+          document.getElementById("app").style.display = "grid";
+          connectWS();
+        }});
+      }, 800);
+      return;
+    }
+    const div = document.createElement("div");
+    div.textContent = `> CHECKING ${BOOT_SOURCES[i]}... OK`;
+    lines.appendChild(div);
+    lines.scrollTop = lines.scrollHeight;
+    i++;
+  }, 120);
+}
+
+let ws = null;
+let reconnectTimer = null;
+
+function connectWS() {
+  ws = new WebSocket(WS_URL);
+  ws.onopen = () => {
+    const el = document.getElementById("ws-status");
+    el.textContent = "● LIVE"; el.className = "ok";
+    clearTimeout(reconnectTimer);
+  };
+  ws.onmessage = (evt) => {
+    const msg = JSON.parse(evt.data);
+    if (msg.type === "full") { D = msg.payload; renderAll(); }
+    else if (msg.type === "price_tick") { applyPriceTick(msg.payload); }
+    else if (msg.type === "delta") { showDeltaAlerts(msg.payload); }
+  };
+  ws.onclose = () => {
+    const el = document.getElementById("ws-status");
+    el.textContent = "● RECONNECTING..."; el.className = "err";
+    reconnectTimer = setTimeout(connectWS, 3000);
+  };
+  ws.onerror = () => ws.close();
+}
+
+function renderAll() {
+  if (!D) return;
+  renderTopbar(); renderLeftRail(); renderChart("BTC", null);
+  renderYieldCurve(); renderOnChain(); renderNewsFeed();
+  renderSignals(); renderTicker(); renderIdeas(); renderSnapshot();
+}
+
+function fmt(v, dec=2) { return v != null ? Number(v).toFixed(dec) : "—"; }
+function chgClass(v) { return v > 0 ? "up" : v < 0 ? "dn" : ""; }
+function setEl(id, text, cls) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = text;
+  if (cls !== undefined) el.className = `metric-value${cls ? " " + cls : ""}`;
+}
+
+function renderTopbar() {
+  const vix = D.rates?.vix?.value;
+  const fg = D.crypto?.fear_greed?.value;
+  const dxy = D.rates?.dxy?.value;
+  const btc = D.crypto?.prices?.find(p => p.symbol === "BTC");
+  const vni = D.vn?.vnindex;
+  setEl("top-vix", fmt(vix,1), vix > 25 ? "warn" : "");
+  setEl("top-fg", fg != null ? String(fg) : "—", fg < 20 ? "dn" : fg > 75 ? "warn" : "");
+  setEl("top-dxy", fmt(dxy,1));
+  setEl("top-btc", btc ? `$${(btc.price/1000).toFixed(1)}k` : "—", chgClass(btc?.change_24h));
+  setEl("top-vni", vni ? fmt(vni.price,0) : "—", chgClass(vni?.change_pct));
+  const chip = document.getElementById("regime-chip");
+  if (chip) chip.textContent = deriveRegime();
+  if (D.meta) document.getElementById("last-update").textContent = new Date(D.meta.timestamp).toLocaleTimeString();
+}
+
+function deriveRegime() {
+  if (!D) return "LOADING";
+  const vix = D.rates?.vix?.value || 0;
+  const fg = D.crypto?.fear_greed?.value || 50;
+  const curve = D.rates?.us?.curve_spread;
+  if (vix > 30) return "RISK OFF — HIGH VOL";
+  if (curve != null && curve < 0) return "INVERSION — CAUTION";
+  if (fg < 20) return "EXTREME FEAR";
+  if (fg > 75) return "EXTREME GREED";
+  if (vix < 15) return "RISK ON — LOW VOL";
+  return "NEUTRAL";
+}
+
+function renderLeftRail() {
+  const vni = D.vn?.vnindex;
+  const fx = D.vn?.fx;
+  const sbv = D.vn?.sbv;
+  const vix = D.rates?.vix?.value;
+  const fg = D.crypto?.fear_greed?.value;
+  const hy = D.rates?.hy_spread?.value;
+  setEl("vni-price", vni ? fmt(vni.price,0) : "—");
+  setEl("vni-chg", vni ? `${vni.change_pct>0?"+":""}${fmt(vni.change_pct)}%` : "—", chgClass(vni?.change_pct));
+  setEl("vnd-usd", fx?.usd ? fx.usd.toLocaleString() : "—");
+  setEl("sbv-rate", sbv?.policy_rate ? `${sbv.policy_rate}%` : "—");
+  setEl("vix-val", fmt(vix,1), vix > 25 ? "warn" : "");
+  setEl("fg-val", fg != null ? String(fg) : "—", fg < 20 ? "dn" : fg > 75 ? "warn" : "");
+  setEl("hy-val", fmt(hy,2));
+  if (vix) document.getElementById("vix-bar").style.width = `${Math.min(vix/50*100,100)}%`;
+  if (fg != null) document.getElementById("fg-bar").style.width = `${fg}%`;
+  const movers = document.getElementById("vn30-movers");
+  if (movers) {
+    const stocks = (D.vn?.vn30 || []).slice(0,5);
+    movers.innerHTML = stocks.map(s =>
+      `<div class="metric"><span class="metric-label">${s.ticker}</span><span class="metric-value ${chgClass(s.change_pct)}">${fmt(s.price,0)} (${s.change_pct>0?"+":""}${fmt(s.change_pct)}%)</span></div>`
+    ).join("");
+  }
+}
+
+function renderChart(symbol, btn) {
+  const container = document.getElementById("chart-container");
+  container.innerHTML = "";
+  if (chart) { try { chart.remove(); } catch(e){} chart = null; }
+  chart = LightweightCharts.createChart(container, {
+    width: container.offsetWidth, height: 210,
+    layout: { background: { color: "#0a0f0d" }, textColor: "#4a6055" },
+    grid: { vertLines: { color: "rgba(0,255,136,0.05)" }, horzLines: { color: "rgba(0,255,136,0.05)" } },
+    rightPriceScale: { borderColor: "rgba(0,255,136,0.15)" },
+    timeScale: { borderColor: "rgba(0,255,136,0.15)" },
+  });
+  const series = chart.addLineSeries({ color: "#00ff88", lineWidth: 2 });
+  const now = Math.floor(Date.now()/1000);
+  if (symbol === "BTC" || symbol === "ETH") {
+    const p = D?.crypto?.prices?.find(x => x.symbol === symbol);
+    if (p) series.setData([{time: now, value: p.price}]);
+  } else if (symbol === "GOLD") {
+    const g = D?.commodities?.gold;
+    if (g) series.setData([{time: now, value: g.price}]);
+  } else if (symbol === "OIL") {
+    const o = D?.commodities?.wti;
+    if (o?.price) series.setData([{time: now, value: o.price}]);
+  } else if (symbol === "VNI") {
+    const pts = D?.vn?.vnindex?.ohlc || [];
+    if (pts.length > 1) series.setData(pts.map(p => ({time: p.t, value: p.c})));
+  }
+  document.querySelectorAll(".asset-btn").forEach(b => b.classList.remove("active"));
+  if (btn) btn.classList.add("active");
+}
+
+function renderYieldCurve() {
+  const us = D?.rates?.us;
+  if (!us) return;
+  const maturities = [
+    {label:"2Y", value: us["2y"]},
+    {label:"10Y", value: us["10y"]},
+    {label:"30Y", value: us["30y"]},
+  ].filter(d => d.value != null);
+  if (maturities.length < 2) return;
+  const container = document.getElementById("yield-container");
+  container.innerHTML = "";
+  const w = container.offsetWidth || 300, h = 110;
+  const svg = d3.select(container).append("svg").attr("width",w).attr("height",h);
+  const m = {top:10,right:20,bottom:20,left:35};
+  const iw = w-m.left-m.right, ih = h-m.top-m.bottom;
+  const g = svg.append("g").attr("transform",`translate(${m.left},${m.top})`);
+  const x = d3.scalePoint().domain(maturities.map(d=>d.label)).range([0,iw]);
+  const yMin = d3.min(maturities,d=>d.value)-0.2;
+  const yMax = d3.max(maturities,d=>d.value)+0.2;
+  const y = d3.scaleLinear().domain([yMin,yMax]).range([ih,0]);
+  g.append("g").attr("transform",`translate(0,${ih})`).call(d3.axisBottom(x)).selectAll("text").style("fill","#4a6055").style("font-size","10px");
+  g.append("g").call(d3.axisLeft(y).ticks(4).tickFormat(d=>`${d.toFixed(2)}%`)).selectAll("text").style("fill","#4a6055").style("font-size","9px");
+  const line = d3.line().x(d=>x(d.label)).y(d=>y(d.value)).curve(d3.curveMonotoneX);
+  const inverted = us["2y"] > us["10y"];
+  g.append("path").datum(maturities).attr("d",line).attr("fill","none").attr("stroke",inverted?"#ff5f63":"#00ff88").attr("stroke-width",2);
+  g.selectAll("circle").data(maturities).enter().append("circle").attr("cx",d=>x(d.label)).attr("cy",d=>y(d.value)).attr("r",3).attr("fill",inverted?"#ff5f63":"#00ff88");
+}
+
+function renderOnChain() {
+  const oc = D?.crypto?.onchain;
+  const el = document.getElementById("onchain-panel");
+  if (!el || !oc) return;
+  const btc = oc.btc||{}, eth = oc.eth||{};
+  el.innerHTML = `
+    <div class="metric"><span class="metric-label">BTC Hashrate</span><span class="metric-value">${btc.hashrate?(btc.hashrate/1e18).toFixed(1)+" EH/s":"—"}</span></div>
+    <div class="metric"><span class="metric-label">Mempool TXs</span><span class="metric-value">${btc.mempool?btc.mempool.toLocaleString():"—"}</span></div>
+    <div class="metric"><span class="metric-label">ETH Gas</span><span class="metric-value">${eth.gas_gwei?eth.gas_gwei+" gwei":"—"}</span></div>
+  `;
+}
+
+function renderNewsFeed() {
+  const news = D?.macro?.news||[];
+  const el = document.getElementById("news-feed");
+  if (!el) return;
+  el.innerHTML = news.slice(0,20).map(n=>
+    `<div class="news-item" onclick="window.open('${n.url}','_blank')"><div class="news-source">${n.source||""}</div><div class="news-title">${n.title||""}</div></div>`
+  ).join("");
+}
+
+function renderSignals() {
+  const signals = D?.signals||[];
+  const el = document.getElementById("crypto-signals");
+  if (!el) return;
+  if (!signals.length) { el.innerHTML='<div style="color:var(--muted);font-size:11px">No active signals</div>'; return; }
+  el.innerHTML = signals.map(s=>
+    `<div class="signal-card"><div class="signal-label">${s.label}</div><div class="signal-thesis">${s.thesis}</div><div class="signal-conf ${s.confidence}">${s.confidence} · ${s.time_horizon}</div></div>`
+  ).join("");
+}
+
+function renderTicker() {
+  const items = [];
+  const btc = D?.crypto?.prices?.find(p=>p.symbol==="BTC");
+  const eth = D?.crypto?.prices?.find(p=>p.symbol==="ETH");
+  const gold = D?.commodities?.gold;
+  const wti = D?.commodities?.wti;
+  const vix = D?.rates?.vix;
+  if (btc) items.push({sym:"BTC",val:`$${(btc.price/1000).toFixed(1)}k`,cls:chgClass(btc.change_24h)});
+  if (eth) items.push({sym:"ETH",val:`$${(eth.price/1000).toFixed(2)}k`,cls:chgClass(eth.change_24h)});
+  if (gold) items.push({sym:"GOLD",val:`$${fmt(gold.price,0)}`,cls:chgClass(gold.change_pct)});
+  if (wti?.price) items.push({sym:"WTI",val:`$${fmt(wti.price,1)}`,cls:""});
+  if (vix?.value) items.push({sym:"VIX",val:fmt(vix.value,1),cls:vix.value>25?"warn":""});
+  const el = document.getElementById("ticker-scroll");
+  if (el) el.innerHTML = items.map(i=>`<div class="ticker-item"><span class="ticker-sym">${i.sym}</span><span class="ticker-val ${i.cls}">${i.val}</span></div>`).join("");
+}
+
+function renderIdeas() {
+  const signals = D?.signals||[];
+  const el = document.getElementById("ideas-panel");
+  if (!el) return;
+  if (!signals.length) { el.innerHTML='<div style="color:var(--muted);font-size:11px">Run sweep to generate ideas</div>'; return; }
+  el.innerHTML = signals.slice(0,3).map(s=>
+    `<div style="margin-bottom:6px;padding:4px;border-left:2px solid var(--green)"><div style="font-size:11px;color:var(--green)">${s.label}</div><div style="font-size:10px;color:var(--text)">${s.thesis.substring(0,80)}...</div></div>`
+  ).join("");
+}
+
+function renderSnapshot() {
+  const rates = D?.rates?.us||{};
+  const dxy = D?.rates?.dxy;
+  const el = document.getElementById("snapshot-panel");
+  if (!el) return;
+  el.innerHTML = `
+    <div class="metric"><span class="metric-label">US 2Y</span><span class="metric-value">${rates["2y"]?rates["2y"].toFixed(2)+"%":"—"}</span></div>
+    <div class="metric"><span class="metric-label">US 10Y</span><span class="metric-value">${rates["10y"]?rates["10y"].toFixed(2)+"%":"—"}</span></div>
+    <div class="metric"><span class="metric-label">Curve</span><span class="metric-value ${chgClass(rates.curve_spread)}">${rates.curve_spread!=null?rates.curve_spread.toFixed(2)+"%":"—"}</span></div>
+    <div class="metric"><span class="metric-label">DXY</span><span class="metric-value">${dxy?.value?dxy.value.toFixed(1):"—"}</span></div>
+    <div class="metric"><span class="metric-label">DeFi TVL</span><span class="metric-value">${D?.crypto?.defi?.total_tvl?"$"+D.crypto.defi.total_tvl+"B":"—"}</span></div>
+  `;
+}
+
+function applyPriceTick(patch) {
+  if (!D) return;
+  if (patch.crypto_prices) D.crypto.prices = patch.crypto_prices;
+  if (patch.commodities_metals) { D.commodities.gold = patch.commodities_metals.gold; D.commodities.silver = patch.commodities_metals.silver; }
+  if (patch.vnindex) D.vn.vnindex = patch.vnindex;
+  renderTopbar(); renderLeftRail(); renderTicker();
+}
+
+function showDeltaAlerts(alerts) {
+  alerts.forEach(a => {
+    const toast = document.createElement("div");
+    toast.style.cssText = "position:fixed;top:50px;right:16px;background:#0e1510;border:1px solid #ff5f63;color:#ff5f63;padding:10px 16px;font-size:12px;z-index:999;max-width:300px;border-radius:2px;";
+    toast.textContent = `ALERT: ${a.field} ${a.prev} → ${a.current}`;
+    document.body.appendChild(toast);
+    setTimeout(()=>toast.remove(), 5000);
+  });
+}
+
+function setTab(el, name) {
+  document.querySelectorAll(".tab").forEach(t=>t.classList.remove("active"));
+  el.classList.add("active");
+}
+
+function loadChart(sym, btn) { if (D) renderChart(sym, btn); }
+
+runBoot();
+</script>
+</body>
+</html>
