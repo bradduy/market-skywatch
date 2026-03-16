@@ -81,11 +81,16 @@ async def lifespan(app: FastAPI):
     scheduler = AsyncIOScheduler()
     scheduler.add_job(_do_full_sweep, "interval", minutes=settings.sweep_interval_minutes, id="full_sweep")
     scheduler.add_job(_do_price_sweep, "interval", seconds=settings.price_refresh_seconds, id="price_sweep")
-    scheduler.start()
     scheduler.add_job(_do_vni_intraday, "interval", seconds=60, id="vni_intraday")
-    asyncio.create_task(run_kline_stream(settings.crypto_watchlist, _on_kline))
+    scheduler.start()
+    kline_task = asyncio.create_task(run_kline_stream(settings.crypto_watchlist, _on_kline))
     asyncio.create_task(_do_full_sweep())
     yield
+    kline_task.cancel()
+    try:
+        await kline_task
+    except asyncio.CancelledError:
+        pass
     scheduler.shutdown()
 
 app = FastAPI(title="Nexus Intelligence Engine", lifespan=lifespan)
