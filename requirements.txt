@@ -2,6 +2,7 @@ vnstock>=3.5.0
 fastapi>=0.110
 uvicorn[standard]>=0.29
 httpx>=0.27
+websockets>=12.0
 pandas>=2.0
 # pandas-ta dropped: numba dep blocks Python 3.14; replace with ta-lib or manual indicators
 yfinance>=0.2
@@ -9,7 +10,7 @@ beautifulsoup4>=4.12
 pydantic-settings>=2.2
 anthropic>=0.25
 openai>=1.30
-google-generativeai>=0.7
+google-genai>=1.0
 python-telegram-bot>=21.0
 discord.py>=2.3
 feedparser>=6.0
