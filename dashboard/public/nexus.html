@@ -204,6 +204,9 @@ function runBoot() {
 
 let ws = null;
 let reconnectTimer = null;
+let currentSymbol = "BTC";
+let candleSeries = null;
+let vniIntradayCandles = [];
 
 function connectWS() {
   ws = new WebSocket(WS_URL);
@@ -214,9 +217,11 @@ function connectWS() {
   };
   ws.onmessage = (evt) => {
     const msg = JSON.parse(evt.data);
-    if (msg.type === "full") { D = msg.payload; renderAll(); }
-    else if (msg.type === "price_tick") { applyPriceTick(msg.payload); }
-    else if (msg.type === "delta") { showDeltaAlerts(msg.payload); }
+    if (msg.type === "full")              { D = msg.payload; renderAll(); }
+    else if (msg.type === "price_tick")   { applyPriceTick(msg.payload); }
+    else if (msg.type === "delta")        { showDeltaAlerts(msg.payload); }
+    else if (msg.type === "kline")        { applyKline(msg.payload); }
+    else if (msg.type === "vni_intraday") { applyVniIntraday(msg.payload); }
   };
   ws.onclose = () => {
     const el = document.getElementById("ws-status");
@@ -228,7 +233,8 @@ function connectWS() {
 
 function renderAll() {
   if (!D) return;
-  renderTopbar(); renderLeftRail(); renderChart("BTC", null);
+  renderTopbar(); renderLeftRail();
+  renderChart(currentSymbol, document.querySelector(`.asset-btn[onclick*="${currentSymbol}"]`));
   renderYieldCurve(); renderOnChain(); renderNewsFeed();
   renderSignals(); renderTicker(); renderIdeas(); renderSnapshot();
 }
@@ -297,31 +303,61 @@ function renderLeftRail() {
 }
 
 function renderChart(symbol, btn) {
+  currentSymbol = symbol;
   const container = document.getElementById("chart-container");
   container.innerHTML = "";
   if (chart) { try { chart.remove(); } catch(e){} chart = null; }
+  candleSeries = null;
+
   chart = LightweightCharts.createChart(container, {
     width: container.offsetWidth, height: 210,
     layout: { background: { color: "#0a0f0d" }, textColor: "#4a6055" },
     grid: { vertLines: { color: "rgba(0,255,136,0.05)" }, horzLines: { color: "rgba(0,255,136,0.05)" } },
     rightPriceScale: { borderColor: "rgba(0,255,136,0.15)" },
-    timeScale: { borderColor: "rgba(0,255,136,0.15)" },
+    timeScale: { borderColor: "rgba(0,255,136,0.15)", timeVisible: true },
   });
-  const series = chart.addLineSeries({ color: "#00ff88", lineWidth: 2 });
-  const now = Math.floor(Date.now()/1000);
-  if (symbol === "BTC" || symbol === "ETH") {
-    const p = D?.crypto?.prices?.find(x => x.symbol === symbol);
-    if (p) series.setData([{time: now, value: p.price}]);
-  } else if (symbol === "GOLD") {
-    const g = D?.commodities?.gold;
-    if (g) series.setData([{time: now, value: g.price}]);
-  } else if (symbol === "OIL") {
-    const o = D?.commodities?.wti;
-    if (o?.price) series.setData([{time: now, value: o.price}]);
-  } else if (symbol === "VNI") {
-    const pts = D?.vn?.vnindex?.ohlc || [];
-    if (pts.length > 1) series.setData(pts.map(p => ({time: p.t, value: p.c})));
+
+  if (symbol === "GOLD" || symbol === "OIL") {
+    const series = chart.addLineSeries({ color: "#00ff88", lineWidth: 2 });
+    const now = Math.floor(Date.now() / 1000);
+    if (symbol === "GOLD") {
+      const g = D?.commodities?.gold;
+      if (g) series.setData([{ time: now, value: g.price }]);
+    } else {
+      const o = D?.commodities?.wti;
+      if (o?.price) series.setData([{ time: now, value: o.price }]);
+    }
+    return;
   }
+
+  candleSeries = chart.addCandlestickSeries({
+    upColor: "#00ff88", downColor: "#ff5f63",
+    borderUpColor: "#00ff88", borderDownColor: "#ff5f63",
+    wickUpColor: "#00ff88", wickDownColor: "#ff5f63",
+  });
+
+  if (symbol === "VNI") {
+    if (vniIntradayCandles.length > 0) {
+      candleSeries.setData(vniIntradayCandles);
+    } else {
+      const pts = D?.vn?.vnindex?.ohlc || [];
+      const closePts = pts.map(p => ({
+        time: typeof p.t === "string"
+          ? Math.floor(new Date(p.t).getTime() / 1000)
+          : p.t,
+        open: p.c, high: p.c, low: p.c, close: p.c,
+      }));
+      if (closePts.length > 0) candleSeries.setData(closePts);
+    }
+  } else {
+    const p = D?.crypto?.prices?.find(x => x.symbol === symbol);
+    if (p?.ohlc?.length > 0) {
+      candleSeries.setData(p.ohlc.map(k => ({
+        time: k.t, open: k.o, high: k.h, low: k.l, close: k.c,
+      })));
+    }
+  }
+
   document.querySelectorAll(".asset-btn").forEach(b => b.classList.remove("active"));
   if (btn) btn.classList.add("active");
 }
@@ -431,6 +467,43 @@ function applyPriceTick(patch) {
   if (patch.commodities_metals) { D.commodities.gold = patch.commodities_metals.gold; D.commodities.silver = patch.commodities_metals.silver; }
   if (patch.vnindex) D.vn.vnindex = patch.vnindex;
   renderTopbar(); renderLeftRail(); renderTicker();
+}
+
+function applyKline(payload) {
+  const { symbol, candle, is_closed } = payload;
+  if (symbol === "BTC" || symbol === "ETH") {
+    const p = D?.crypto?.prices?.find(x => x.symbol === symbol);
+    if (p) { p.price = candle.close; renderTopbar(); renderTicker(); }
+  }
+  if (candleSeries && currentSymbol === symbol) {
+    candleSeries.update({
+      time: candle.time,
+      open: candle.open, high: candle.high,
+      low: candle.low,  close: candle.close,
+    });
+  }
+}
+
+function applyVniIntraday(payload) {
+  const { candles } = payload;
+  if (!candles || candles.length === 0) return;
+  vniIntradayCandles = candles;
+  const last = candles[candles.length - 1];
+  if (D?.vn?.vnindex) {
+    D.vn.vnindex.price = last.close;
+    renderTopbar(); renderLeftRail();
+  }
+  if (currentSymbol === "VNI" && candleSeries) {
+    if (vniIntradayCandles.length <= 2) {
+      renderChart("VNI", document.querySelector('.asset-btn[onclick*="VNI"]'));
+    } else {
+      candleSeries.update({
+        time: last.time,
+        open: last.open, high: last.high,
+        low: last.low,  close: last.close,
+      });
+    }
+  }
 }
 
 function showDeltaAlerts(alerts) {
