@@ -16,6 +16,8 @@ from engine.synthesize import synthesize
 from engine.signals import generate_signals
 from engine.delta import compute_delta
 from alerts.manager import AlertManager
+from sweep.sources import vnindex_intraday
+from sweep.sources.binance_ws import run_kline_stream
 
 _latest_v2: dict = {}
 _connected: list[WebSocket] = []
@@ -63,12 +65,25 @@ async def _do_price_sweep() -> None:
     if patch:
         await _broadcast({"type": "price_tick", "payload": patch})
 
+async def _on_kline(symbol: str, candle: dict, is_closed: bool) -> None:
+    await _broadcast({
+        "type": "kline",
+        "payload": {"symbol": symbol, "candle": candle, "is_closed": is_closed},
+    })
+
+async def _do_vni_intraday() -> None:
+    data = await vnindex_intraday.fetch()
+    if data.get("candles"):
+        await _broadcast({"type": "vni_intraday", "payload": data})
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     scheduler = AsyncIOScheduler()
     scheduler.add_job(_do_full_sweep, "interval", minutes=settings.sweep_interval_minutes, id="full_sweep")
     scheduler.add_job(_do_price_sweep, "interval", seconds=settings.price_refresh_seconds, id="price_sweep")
     scheduler.start()
+    scheduler.add_job(_do_vni_intraday, "interval", seconds=60, id="vni_intraday")
+    asyncio.create_task(run_kline_stream(settings.crypto_watchlist, _on_kline))
     asyncio.create_task(_do_full_sweep())
     yield
     scheduler.shutdown()
