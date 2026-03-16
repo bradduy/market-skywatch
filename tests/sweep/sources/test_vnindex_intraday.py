@@ -1,5 +1,7 @@
-# tests/test_vnindex_intraday.py
+# tests/sweep/sources/test_vnindex_intraday.py
+import asyncio
 from datetime import datetime, timezone, timedelta
+from unittest.mock import patch
 import pytest
 
 ICT = timezone(timedelta(hours=7))
@@ -30,3 +32,22 @@ def test_market_closed_weekend():
 def test_market_closed_before_open():
     from sweep.sources.vnindex_intraday import is_market_hours
     assert is_market_hours(_ict(3, 8, 59)) is False   # Thu 08:59
+
+def test_market_hours_raises_on_naive_datetime():
+    from sweep.sources.vnindex_intraday import is_market_hours
+    with pytest.raises(ValueError, match="timezone-aware"):
+        is_market_hours(datetime(2026, 3, 16, 10, 0))  # no tzinfo
+
+def test_fetch_outside_market_hours():
+    from sweep.sources.vnindex_intraday import fetch
+    with patch("sweep.sources.vnindex_intraday.is_market_hours", return_value=False):
+        result = asyncio.run(fetch())
+    assert result == {"candles": [], "is_market_open": False}
+
+def test_fetch_propagates_sync_error():
+    from sweep.sources.vnindex_intraday import fetch
+    with patch("sweep.sources.vnindex_intraday.is_market_hours", return_value=True), \
+         patch("sweep.sources.vnindex_intraday._fetch_sync", side_effect=RuntimeError("network error")):
+        result = asyncio.run(fetch())
+    assert "error" in result
+    assert result["candles"] == []

@@ -2,6 +2,7 @@
 from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone, timedelta
+import pandas as pd
 
 ICT = timezone(timedelta(hours=7))
 _OPEN  = (9, 0)
@@ -10,6 +11,8 @@ _CLOSE = (14, 30)
 
 def is_market_hours(now: datetime | None = None) -> bool:
     """Return True if `now` (ICT-aware) falls within VN market hours."""
+    if now is not None and now.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
     if now is None:
         now = datetime.now(ICT)
     local = now.astimezone(ICT)
@@ -21,8 +24,7 @@ def is_market_hours(now: datetime | None = None) -> bool:
 
 def _fetch_sync() -> dict:
     from vnstock import Quote
-    from datetime import date
-    today = date.today().strftime("%Y-%m-%d")
+    today = datetime.now(ICT).date().strftime("%Y-%m-%d")
     df = Quote(symbol="VNINDEX", source="VCI").history(
         start=today, end=today, interval="1"
     )
@@ -30,11 +32,9 @@ def _fetch_sync() -> dict:
         return {"candles": [], "is_market_open": False}
     candles = []
     for _, row in df.iterrows():
-        import pandas as pd
         t = row["time"]
         if isinstance(t, str):
-            from datetime import datetime as dt
-            naive = dt.strptime(f"{today} {t}", "%Y-%m-%d %H:%M:%S")
+            naive = datetime.strptime(f"{today} {t}", "%Y-%m-%d %H:%M:%S")
         else:
             naive = pd.Timestamp(t).to_pydatetime()
         ict_dt = naive.replace(tzinfo=ICT)
