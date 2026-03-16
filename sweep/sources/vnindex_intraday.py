@@ -29,15 +29,19 @@ def _fetch_sync() -> dict:
         start=today, end=today, interval="1"
     )
     if df is None or df.empty:
-        return {"candles": [], "is_market_open": False}
+        return {"candles": [], "is_market_open": True}
     candles = []
     for _, row in df.iterrows():
         t = row["time"]
         if isinstance(t, str):
             naive = datetime.strptime(f"{today} {t}", "%Y-%m-%d %H:%M:%S")
+            ict_dt = naive.replace(tzinfo=ICT)
         else:
-            naive = pd.Timestamp(t).to_pydatetime()
-        ict_dt = naive.replace(tzinfo=ICT)
+            aware_dt = pd.Timestamp(t).to_pydatetime()
+            if aware_dt.tzinfo is not None:
+                ict_dt = aware_dt.astimezone(ICT)
+            else:
+                ict_dt = aware_dt.replace(tzinfo=ICT)
         unix = int(ict_dt.timestamp())
         candles.append({
             "time": unix,
