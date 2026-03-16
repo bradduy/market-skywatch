@@ -49,7 +49,7 @@ async def run_kline_stream(
     while True:
         try:
             logger.info("Binance WS: connecting")
-            async with websockets.connect(url, ping_interval=20, ping_timeout=10) as ws:
+            async with websockets.connect(url, ping_interval=20, ping_timeout=20) as ws:
                 logger.info("Binance WS: connected")
                 async for raw_msg in ws:
                     try:
@@ -57,9 +57,13 @@ async def run_kline_stream(
                         if "stream" not in msg:
                             continue
                         symbol, candle, is_closed = parse_kline_message(msg)
-                        await on_kline(symbol, candle, is_closed)
                     except Exception as e:
                         logger.warning("Binance WS parse error: %s", e)
+                        continue
+                    try:
+                        await on_kline(symbol, candle, is_closed)
+                    except Exception as e:
+                        logger.warning("Binance WS callback error: %s", e)
         except Exception as e:
             logger.warning("Binance WS disconnected: %s — reconnecting in 5s", e)
             await asyncio.sleep(5)
