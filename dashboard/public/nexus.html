@@ -209,6 +209,7 @@ let candleSeries = null;
 let vniIntradayCandles = [];
 
 function connectWS() {
+  vniIntradayCandles = [];
   ws = new WebSocket(WS_URL);
   ws.onopen = () => {
     const el = document.getElementById("ws-status");
@@ -327,6 +328,8 @@ function renderChart(symbol, btn) {
       const o = D?.commodities?.wti;
       if (o?.price) series.setData([{ time: now, value: o.price }]);
     }
+    document.querySelectorAll(".asset-btn").forEach(b => b.classList.remove("active"));
+    if (btn) btn.classList.add("active");
     return;
   }
 
@@ -470,6 +473,7 @@ function applyPriceTick(patch) {
 }
 
 function applyKline(payload) {
+  if (!D) return;
   const { symbol, candle, is_closed } = payload;
   if (symbol === "BTC" || symbol === "ETH") {
     const p = D?.crypto?.prices?.find(x => x.symbol === symbol);
@@ -485,8 +489,10 @@ function applyKline(payload) {
 }
 
 function applyVniIntraday(payload) {
+  if (!D) return;
   const { candles } = payload;
   if (!candles || candles.length === 0) return;
+  const wasEmpty = vniIntradayCandles.length === 0;
   vniIntradayCandles = candles;
   const last = candles[candles.length - 1];
   if (D?.vn?.vnindex) {
@@ -494,7 +500,8 @@ function applyVniIntraday(payload) {
     renderTopbar(); renderLeftRail();
   }
   if (currentSymbol === "VNI" && candleSeries) {
-    if (vniIntradayCandles.length <= 2) {
+    if (wasEmpty) {
+      // First intraday data: full re-render to switch from daily to intraday mode
       renderChart("VNI", document.querySelector('.asset-btn[onclick*="VNI"]'));
     } else {
       candleSeries.update({
